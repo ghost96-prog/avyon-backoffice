@@ -19,6 +19,28 @@ const UNITS = [
   { value: 'pack', label: 'Pack', requiresQuantityPerUnit: true, placeholder: 'Items per pack' },
 ];
 
+// ─── Fractional stock (kg, meter, ...) ───────────────────────────────────────
+// Only each / box / pack are counted in whole pieces. Every other unit (kg, meter, ...) can hold
+// fractions, up to 3 decimals (1 gram / 1 mm). Parsing those with parseInt() is what turned
+// 9.946 - 1.234 into 8.
+const WHOLE_UNITS = ['each', 'box', 'pack'];
+const isFractionalUnit = (u) => !!u && !WHOLE_UNITS.includes(u);
+const round3 = (n) => Math.round((Number(n) + Number.EPSILON) * 1000) / 1000;
+const parseStockQty = (value, unit) => {
+  if (isFractionalUnit(unit)) {
+    const n = parseFloat(String(value ?? '').replace(/,/g, '.'));
+    return Number.isFinite(n) ? round3(n) : NaN;
+  }
+  return parseInt(value, 10);
+};
+// Keeps only digits and one decimal point, max 3 decimals, while typing.
+const sanitizeDecimalInput = (text) => {
+  let t = String(text ?? '').replace(/,/g, '.').replace(/[^0-9.]/g, '');
+  const i = t.indexOf('.');
+  if (i !== -1) t = t.slice(0, i + 1) + t.slice(i + 1).replace(/\./g, '').slice(0, 3);
+  return t;
+};
+
 const DASHBOARD_POS_ID = 'web-dashboard';
 
 const formatPriceInput = (text) => {
@@ -298,18 +320,17 @@ const generateNextSKU = useCallback(async () => {
   useEffect(() => { loadProduct(); }, [loadProduct]);
 
   useEffect(() => {
-    const currentStock = parseInt(form.currentStock) || 0;
+    const currentStock = parseStockQty(form.currentStock, form.unit) || 0;
+    const val = parseStockQty(adjustmentValue, form.unit);
+    const delta = isNaN(val) ? 0 : val;
     if (stockAdjustType === 'override') {
-      const val = parseInt(adjustmentValue);
       setCalculatedStock(isNaN(val) ? currentStock : val);
     } else if (stockAdjustType === 'add') {
-      const val = parseInt(adjustmentValue);
-      setCalculatedStock(currentStock + (isNaN(val) ? 0 : val));
+      setCalculatedStock(round3(currentStock + delta));
     } else if (stockAdjustType === 'subtract') {
-      const val = parseInt(adjustmentValue);
-      setCalculatedStock(currentStock - (isNaN(val) ? 0 : val));
+      setCalculatedStock(round3(currentStock - delta));
     }
-  }, [stockAdjustType, adjustmentValue, form.currentStock]);
+  }, [stockAdjustType, adjustmentValue, form.currentStock, form.unit]);
 
   useEffect(() => {
     const qty = parseInt(conversionQuantity);
@@ -654,11 +675,11 @@ const executeManualTransfer = useCallback(async () => {
     }
   }, [packLinks, transferSelectedLinkId, transferQty, getLinkMultiplier, apiFetch, businessId, branchId, form, staffId, staffName, productId, navigate]);
   const handleAdjustStock = useCallback(async () => {
-    const val = parseInt(adjustmentValue, 10);
+    const val = parseStockQty(adjustmentValue, form.unit);
     if (!val || val <= 0) { setError('Enter a valid quantity'); return; }
 
     if (stockAdjustType === 'subtract') {
-      const currentStock = parseInt(form.currentStock) || 0;
+      const currentStock = parseStockQty(form.currentStock, form.unit) || 0;
       if (val > currentStock) {
         setError(`Cannot subtract ${val} ${form.unit}(s). Only ${currentStock} ${form.unit}(s) available.`);
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -676,8 +697,8 @@ const executeManualTransfer = useCallback(async () => {
         type = 'stock_reduction';
         qtyChange = -val;
       } else if (stockAdjustType === 'override') {
-        const currentStock = parseInt(form.currentStock) || 0;
-        qtyChange = val - currentStock;
+        const currentStock = parseStockQty(form.currentStock, form.unit) || 0;
+        qtyChange = round3(val - currentStock);
         if (qtyChange < 0) {
           type = 'stock_reduction';
         } else if (qtyChange > 0) {
@@ -750,8 +771,8 @@ const executeManualTransfer = useCallback(async () => {
 
     // Can't subtract more than we have (same message/banner as the convert & break flows).
     if (isEdit && form.trackInventory && stockAdjustType === 'subtract') {
-      const available = parseInt(originalStock) || 0;
-      const requested = parseInt(adjustmentValue, 10) || 0;
+      const available = parseStockQty(originalStock, form.unit) || 0;
+      const requested = parseStockQty(adjustmentValue, form.unit) || 0;
       if (requested > available) {
         setError(`Cannot subtract ${requested} ${form.unit}(s). Only ${available} ${form.unit}(s) available.`);
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -768,7 +789,7 @@ const executeManualTransfer = useCallback(async () => {
 
       if (!isEdit) {
         const itemsPerUnitValue = selectedUnit?.requiresQuantityPerUnit ? parseInt(form.itemsPerUnit, 10) : 1;
-        const finalStock = form.trackInventory ? (parseInt(form.currentStock, 10) || 0) : 0;
+        const finalStock = form.trackInventory ? (parseStockQty(form.currentStock, form.unit) || 0) : 0;
 
         try {
           const skuCheck = await apiFetch(
@@ -804,7 +825,7 @@ const executeManualTransfer = useCallback(async () => {
           markupPercent: 0,
           trackInventory: form.trackInventory,
           currentStock: 0,
-          lowStockThreshold: parseInt(form.lowStockThreshold, 10) || 0,
+          lowStockThreshold: parseStockQty(form.lowStockThreshold, form.unit) || 0,
           reservedStock: 0,
           availableStock: 0,
           // Tax only travels when tax is enabled for the branch; the server copies the
@@ -890,7 +911,7 @@ return;
       const itemsPerUnitValue = selectedUnit?.requiresQuantityPerUnit ? parseInt(form.itemsPerUnit, 10) : 1;
       const finalStock = form.trackInventory ? calculatedStock : 0;
 
-      const originalStockValue = parseInt(originalStock) || 0;
+      const originalStockValue = parseStockQty(originalStock, form.unit) || 0;
       const newStockValue = finalStock;
       let stockChanged = form.trackInventory && (newStockValue !== originalStockValue);
       let stockMovementType = null;
@@ -899,13 +920,13 @@ return;
       if (stockChanged) {
         if (stockAdjustType === 'override') {
           stockMovementType = 'stock_override';
-          stockAdjustQty = newStockValue - originalStockValue;
+          stockAdjustQty = round3(newStockValue - originalStockValue);
         } else if (newStockValue > originalStockValue) {
           stockMovementType = 'stock_addition';
-          stockAdjustQty = newStockValue - originalStockValue;
+          stockAdjustQty = round3(newStockValue - originalStockValue);
         } else if (newStockValue < originalStockValue) {
           stockMovementType = 'stock_reduction';
-          stockAdjustQty = originalStockValue - newStockValue;
+          stockAdjustQty = round3(originalStockValue - newStockValue);
         }
       }
 
@@ -941,7 +962,7 @@ return;
         costCurrency: baseCurrency?.code || 'USD',
         markupPercent: 0,
         trackInventory: form.trackInventory,
-        lowStockThreshold: parseInt(form.lowStockThreshold, 10) || 0,
+        lowStockThreshold: parseStockQty(form.lowStockThreshold, form.unit) || 0,
         // Fiscalised store + no tax picked = the store's standard-rated tax.
           ...(taxEnabled ? { taxId: form.taxId || findDefaultVatTax(taxes)?.id || null } : {}),
         status: form.status,
@@ -1263,11 +1284,11 @@ navigate('/inventory/products', {
                         <>
                           <div>
                             <label style={{ fontSize: 12, fontWeight: 600, color: '#475569', display: 'block', marginBottom: 6 }}>Initial Stock Quantity</label>
-                            <input type="number" min="0" style={fieldInput()} value={form.currentStock} onChange={(e) => setField('currentStock', e.target.value)} />
+                            <input type="number" min="0" step={isFractionalUnit(form.unit) ? 'any' : '1'} style={fieldInput()} value={form.currentStock} onChange={(e) => setField('currentStock', e.target.value)} />
                           </div>
                           <div>
                             <label style={{ fontSize: 12, fontWeight: 600, color: '#475569', display: 'block', marginBottom: 6 }}>Low Stock Alert</label>
-                            <input type="number" min="0" style={fieldInput()} value={form.lowStockThreshold} onChange={(e) => setField('lowStockThreshold', e.target.value)} />
+                            <input type="number" min="0" step={isFractionalUnit(form.unit) ? 'any' : '1'} style={fieldInput()} value={form.lowStockThreshold} onChange={(e) => setField('lowStockThreshold', e.target.value)} />
                           </div>
                         </>
                       ) : (
@@ -1280,7 +1301,7 @@ navigate('/inventory/products', {
                           </div>
                           <div>
                             <label style={{ fontSize: 12, fontWeight: 600, color: '#475569', display: 'block', marginBottom: 6 }}>Low Stock Alert</label>
-                            <input type="number" min="0" style={fieldInput()} value={form.lowStockThreshold} onChange={(e) => setField('lowStockThreshold', e.target.value)} />
+                            <input type="number" min="0" step={isFractionalUnit(form.unit) ? 'any' : '1'} style={fieldInput()} value={form.lowStockThreshold} onChange={(e) => setField('lowStockThreshold', e.target.value)} />
                           </div>
                         </>
                       )}
@@ -1341,6 +1362,7 @@ navigate('/inventory/products', {
 <input 
   type="number" 
   min="0" 
+  step={isFractionalUnit(form.unit) ? 'any' : '1'} 
   style={fieldInput({ padding: '8px 10px' })} 
   value={adjustmentValue} 
   onChange={(e) => setAdjustmentValue(e.target.value)} 
