@@ -252,6 +252,17 @@ export default function SalesAnalytics() {
     }
   }, [dimension, branchNameMap]);
 
+  // Currency rows hold sales in that currency's own units (ZiG, R, €, ...), so they must be shown
+  // with that currency's symbol — not the base currency's. Every other dimension is in base currency.
+  const rowMoney = useCallback((row, { forPdf = false } = {}) => {
+    if (dimension !== 'currency') return formatMoney(row.sales, baseCurrency);
+    let symbol = row.symbol || row.code || row.id || '';
+    // jsPDF's built-in font can't draw symbols outside Latin-1 (₦, ₹, ...): fall back to the code.
+    if (forPdf && /[^\u0000-\u00ff]/.test(symbol)) symbol = row.code || row.id || '';
+    const sep = forPdf && symbol.length > 1 && /^[A-Za-z]+$/.test(symbol) ? ' ' : '';
+    return formatMoney(row.sales, { symbol: symbol + sep });
+  }, [dimension, baseCurrency]);
+
   const rowSubLabel = useCallback((row) => {
     if (dimension === 'employee') {
       return [row.role, row.branchName, row.transactions != null ? `${row.transactions} transactions` : null].filter(Boolean).join(' · ');
@@ -262,8 +273,8 @@ export default function SalesAnalytics() {
     if (dimension === 'category' && row.qty != null) return `${row.qty} sold`;
     if (dimension === 'currency') {
       const parts = [];
-      if (row.name) parts.push(row.name);
-      if (row.symbol && row.symbol !== row.name) parts.push(row.symbol);
+      if (row.code && row.code !== row.name) parts.push(row.code);
+      if (row.isBase) parts.push('Base currency');
       if (row.transactions != null) parts.push(`${row.transactions} transactions`);
       return parts.join(' · ') || null;
     }
@@ -295,8 +306,11 @@ export default function SalesAnalytics() {
     if (isExportingCsv || !dimensionRows.length) return;
     setIsExportingCsv(true);
     try {
-      const header = ['Rank', 'Name', 'Sales', 'Share (%)'];
-      const rows = dimensionRows.map((r, i) => [i + 1, rowLabel(r), (r.sales || 0).toFixed(2), (r.percentage || 0).toFixed(1)]);
+      const isCur = dimension === 'currency';
+      const header = isCur ? ['Rank', 'Name', 'Currency Code', 'Sales (in that currency)', 'Share (%)'] : ['Rank', 'Name', 'Sales', 'Share (%)'];
+      const rows = dimensionRows.map((r, i) => (isCur
+        ? [i + 1, rowLabel(r), r.code || r.id, (r.sales || 0).toFixed(2), (r.percentage || 0).toFixed(1)]
+        : [i + 1, rowLabel(r), (r.sales || 0).toFixed(2), (r.percentage || 0).toFixed(1)]));
       const branchTag = selectedBranchId === 'all' ? 'all-stores' : selectedBranchName.toLowerCase().replace(/\s+/g, '-');
       downloadCsv(`sales-by-${dimension}_${branchTag}_${toApiDate(startDate)}_to_${toApiDate(endDate)}.csv`, [header, ...rows]);
     } finally {
@@ -339,7 +353,7 @@ export default function SalesAnalytics() {
       });
 
       const dimHead = [['Rank', `By ${DIMENSIONS.find((d) => d.id === dimension)?.label}`, 'Sales', 'Share']];
-      const dimBody = dimensionRows.map((r, i) => [i + 1, rowLabel(r), formatMoney(r.sales, baseCurrency), `${(r.percentage || 0).toFixed(1)}%`]);
+      const dimBody = dimensionRows.map((r, i) => [i + 1, rowLabel(r), rowMoney(r, { forPdf: true }), `${(r.percentage || 0).toFixed(1)}%`]);
       autoTable(doc, {
         startY: doc.lastAutoTable.finalY + 20,
         head: dimHead,
@@ -372,7 +386,7 @@ export default function SalesAnalytics() {
     } finally {
       setExportingPdf(false);
     }
-  }, [summary, dimensionRows, dimension, rowLabel, selectedBranchId, selectedBranchName, startDate, endDate, baseCurrency, exportingPdf, hasMultipleBranches, branchComparison]);
+  }, [summary, dimensionRows, dimension, rowLabel, rowMoney, selectedBranchId, selectedBranchName, startDate, endDate, baseCurrency, exportingPdf, hasMultipleBranches, branchComparison]);
 
   const renderStoreModal = () => {
     if (!storeModalOpen) return null;
@@ -644,7 +658,7 @@ export default function SalesAnalytics() {
                     </div>
                   </div>
                   <div className="category-row-value">
-                    <span>{formatMoney(row.sales, baseCurrency)}</span>
+                    <span>{rowMoney(row)}</span>
                     <span className="category-row-percent">({(row.percentage || 0).toFixed(1)}%)</span>
                   </div>
                 </div>
