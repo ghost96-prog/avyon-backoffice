@@ -1,0 +1,23 @@
+.grv-item { width: min(440px, 94vw); padding: 0; border: 0; border-radius: 16px; background: #fff; color: #0F172A; box-shadow: 0 24px 48px rgba(15,23,42,.28); }
+.grv-item::backdrop { background: rgba(15,23,42,.5); backdrop-filter: blur(2px); }
+.grv-item header { display: flex; justify-content: space-between; gap: 12px; padding: 18px 22px; background: linear-gradient(135deg, #0891B2, #234C6A); color: #fff; }
+.grv-item h2 { margin: 0; font-size: 17px; color: #fff; }
+.grv-item header p { margin: 2px 0 0; font-size: 12px; opacity: .8; }
+.grv-item button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 11px 16px; border: 1px solid #E2E8F0; border-radius: 10px; background: #fff; color: #475569; font-weight: 600; font-size: 13px; cursor: pointer; }
+.grv-item .grv-item-close { width: 30px; height: 30px; padding: 0; flex-shrink: 0; border: 0; background: rgba(255,255,255,.16); color: #fff; }
+.grv-item-body { padding: 20px 22px 22px; }
+.grv-item label { display: grid; gap: 6px; font-size: 12px; font-weight: 600; color: #475569; }
+.grv-item input { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid #CBD5E1; border-radius: 8px; font-size: 15px; background: #fff; color: #0F172A; }
+.grv-item input:focus { outline: 2px solid #0891B2; outline-offset: 1px; }
+.grv-item .grv-item-qty input { font-size: 28px; font-weight: 700; text-align: center; }
+.grv-item-prices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+.grv-item-warn, .grv-item-note { margin: 8px 0 0; font-size: 12px; color: #64748B; }
+.grv-item-warn { color: #B45309; font-weight: 600; }
+.grv-item dl { margin: 16px 0; padding: 12px 14px; border-radius: 10px; background: #F8FAFC; }
+.grv-item dl div { display: flex; justify-content: space-between; font-size: 13px; line-height: 1.9; }
+.grv-item dt { color: #64748B; }
+.grv-item dd { margin: 0; font-weight: 700; }
+.grv-item footer { display: flex; justify-content: flex-end; gap: 8px; }
+.grv-item .grv-item-remove { margin-right: auto; color: #DC2626; border-color: #FECACA; }
+.grv-item .grv-item-save { border: 0; background: #0891B2; color: #fff; }
+.grv-item .grv-item-save:disabled { background: #CBD5E1; cursor: not-allowed; }

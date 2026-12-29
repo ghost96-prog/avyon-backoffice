@@ -17,6 +17,7 @@ import ModuleSubscriptionModal from '../components/common/ModuleSubscriptionModa
 import { getModuleInfo } from '../utils/moduleCatalog';
 import ConfirmDialog from '../components/community/ConfirmDialog';
 import { SupplierModal } from './Suppliers';
+import GrvItemModal from '../components/grv/GrvItemModal';
 
 function fieldInput(props) {
   return { width: '100%', padding: '10px 12px', borderRadius: 8, border: '1px solid #E2E8F0', fontSize: 14, boxSizing: 'border-box', ...props };
@@ -229,7 +230,7 @@ const ConfirmModal = ({ itemCount, newItemCount, onCancel, onConfirm, submitting
 const emptyNewItemDraft = {
   name: '', sku: '', category: 'No Category', categoryId: 'no-category',
   unit: 'each', itemsPerUnit: '', barcode: '', description: '', lowStockThreshold: '0',
-  sellingPrice: '0.00', costPrice: '0.00',
+  sellingPrice: '0.00', costPrice: '0.00', quantity: '1',
 };
 
 const ModalSection = ({ icon: Icon, title, children }) => (
@@ -267,7 +268,7 @@ const NewItemModal = ({ draft, setDraft, categories, baseCurrency, skuCheck, onC
   const skuIsCheckedValue = skuCheck.sku === trimmedSku;
   const skuTaken = skuIsCheckedValue && skuCheck.exists;
   const skuChecking = skuIsCheckedValue && skuCheck.checking;
-  const canAdd = draft.name.trim().length > 0 && trimmedSku.length > 0 && !skuTaken && !skuChecking;
+  const canAdd = draft.name.trim().length > 0 && trimmedSku.length > 0 && !skuTaken && !skuChecking && Number(draft.quantity) > 0;
   const currencySymbol = baseCurrency?.symbol || '$';
 
   const sellingNum = Number(draft.sellingPrice) || 0;
@@ -445,6 +446,17 @@ const NewItemModal = ({ draft, setDraft, categories, baseCurrency, skuCheck, onC
           </ModalSection>
 
           <ModalSection icon={Bell} title="Inventory">
+            <div style={{ marginBottom: 10 }}>
+              <FieldLabel required>Quantity Received</FieldLabel>
+              <IconInput
+                icon={Package}
+                type="number"
+                min="0"
+                step="any"
+                value={draft.quantity}
+                onChange={(e) => setDraft((d) => ({ ...d, quantity: e.target.value }))}
+              />
+            </div>
             <FieldLabel>Low Stock Alert</FieldLabel>
             <IconInput
               icon={Layers}
@@ -939,25 +951,36 @@ export default function GRV() {
     return cartItems.some((item) => (itemSku(item) || '').trim().toUpperCase() === normalized);
   }, [cartItems]);
 
-  const toggleCart = (product) => {
+  const [editor, setEditor] = useState(null); // { line, isEditing }
+  const searchRef = useRef(null);
+
+  const openProduct = (product) => {
     const key = `p:${product.productId}`;
-    setCart((prev) => {
-      const next = { ...prev };
-      if (next[key]) {
-        delete next[key];
-      } else {
-        next[key] = {
-          itemKey: key,
-          isNewProduct: false,
-          product,
-          newProduct: null,
-          quantityReceived: 1,
-          unitCost: Number(product.costPrice || 0).toFixed(2),
-          sellingPrice: getSellingPrice(product).toFixed(2),
-        };
-      }
-      return next;
+    const existing = cart[key];
+    setEditor({
+      isEditing: !!existing,
+      line: existing || {
+        itemKey: key,
+        isNewProduct: false,
+        product,
+        newProduct: null,
+        quantityReceived: 1,
+        unitCost: Number(product.costPrice || 0).toFixed(2),
+        sellingPrice: getSellingPrice(product).toFixed(2),
+      },
     });
+  };
+
+  const closeEditor = () => {
+    setEditor(null);
+    // back to search, ready for the next product
+    setTimeout(() => searchRef.current?.select(), 0);
+  };
+
+  const saveEditor = (values) => {
+    const { line } = editor;
+    setCart((prev) => ({ ...prev, [line.itemKey]: { ...line, ...values } }));
+    closeEditor();
   };
 
   const selectAllFiltered = () => {
@@ -992,10 +1015,6 @@ export default function GRV() {
   };
 
   const deselectAll = () => setCart({});
-
-  const updateCartField = (itemKey, field, value) => {
-    setCart((prev) => ({ ...prev, [itemKey]: { ...prev[itemKey], [field]: value } }));
-  };
 
   const removeFromCart = (itemKey) => {
     setCart((prev) => {
@@ -1069,7 +1088,7 @@ export default function GRV() {
         isNewProduct: true,
         product: null,
         newProduct: { ...newItemDraft, sku: sku.toUpperCase() },
-        quantityReceived: 1,
+        quantityReceived: Number(newItemDraft.quantity),
         unitCost: newItemDraft.costPrice || '0.00',
         sellingPrice: newItemDraft.sellingPrice || '0.00',
       },
@@ -1697,6 +1716,21 @@ export default function GRV() {
           onConfirm={handleCreateGrv}
         />
       )}
+      {editor && (
+        <GrvItemModal
+          key={editor.line.itemKey}
+          name={itemName(editor.line)}
+          sku={itemSku(editor.line)}
+          stock={itemCurrentStock(editor.line)}
+          line={editor.line}
+          isEditing={editor.isEditing}
+          baseCurrency={baseCurrency}
+          updateSellingPrice={updateSellingPrice}
+          onSave={saveEditor}
+          onRemove={() => { removeFromCart(editor.line.itemKey); closeEditor(); }}
+          onClose={closeEditor}
+        />
+      )}
       {newItemModalOpen && (
         <NewItemModal
           draft={newItemDraft}
@@ -1837,7 +1871,7 @@ export default function GRV() {
             <div style={{ display: 'flex', gap: 10, marginBottom: 14, flexWrap: 'wrap', alignItems: 'center' }}>
               <div className="reports-search" style={{ flex: 1, minWidth: '150px' }}>
                 <Search size={14} />
-                <input placeholder="Search products or SKU" value={createSearch} onChange={(e) => setCreateSearch(e.target.value)} />
+                <input ref={searchRef} placeholder="Search products or SKU" value={createSearch} onChange={(e) => setCreateSearch(e.target.value)} />
               </div>
               <select style={{ ...fieldInput(), width: 160 }} value={createCategoryFilter} onChange={(e) => setCreateCategoryFilter(e.target.value)}>
                 <option value="All">All Categories</option>
@@ -1903,7 +1937,7 @@ export default function GRV() {
                   {renderedCreateProducts.map((p) => {
                     const inCart = !!cart[`p:${p.productId}`];
                     return (
-                      <tr key={p.productId} onClick={() => toggleCart(p)} style={{
+                      <tr key={p.productId} onClick={() => openProduct(p)} style={{
                         cursor: 'pointer',
                         background: inCart ? '#EFF6FF' : 'transparent',
                         borderBottom: '1px solid #F1F5F9',
@@ -1948,63 +1982,26 @@ export default function GRV() {
             ) : (
               <>
                 {cartItems.map((item) => {
-                  const { quantityReceived, unitCost, sellingPrice } = item;
-                  const currentStock = itemCurrentStock(item);
+                  const { quantityReceived, unitCost } = item;
                   const key = itemKeyOf(item);
                   return (
-                    <div key={key} style={{ padding: '8px 0', borderBottom: '1px solid #F8FAFC' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <span style={{ flex: 1, fontSize: 12, fontWeight: 600 }}>
-                          {itemName(item)}
-                          {item.isNewProduct && (
-                            <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, color: '#0891B2', background: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: 4, padding: '1px 5px' }}>NEW</span>
-                          )}
+                    <div key={key} style={{ display: 'flex', alignItems: 'center', gap: 6, borderBottom: '1px solid #F1F5F9' }}>
+                      <button
+                        type="button"
+                        onClick={() => setEditor({ line: item, isEditing: true })}
+                        title="Edit item"
+                        style={{ flex: 1, display: 'flex', justifyContent: 'space-between', gap: 10, padding: '9px 0', border: 'none', background: 'none', textAlign: 'left', cursor: 'pointer', color: '#0F172A' }}
+                      >
+                        <span>
+                          <span style={{ display: 'block', fontSize: 12, fontWeight: 600 }}>
+                            {itemName(item)}
+                            {item.isNewProduct && <span style={{ marginLeft: 6, fontSize: 10, color: '#0891B2' }}>NEW</span>}
+                          </span>
+                          <span style={{ fontSize: 11, color: '#64748B' }}>{quantityReceived} × {formatMoney(unitCost, baseCurrency)}</span>
                         </span>
-                        <button onClick={() => removeFromCart(key)} style={{ border: 'none', background: 'none', cursor: 'pointer' }}><Trash2 size={13} color="#EF4444" /></button>
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
-                        <div>
-                          <div style={{ fontSize: 10, color: '#94A3B8', fontWeight: 600, marginBottom: 2 }}>Qty</div>
-                          <input
-                            type="number"
-                            min="1"
-                            style={{ ...fieldInput(), width: 50, padding: '5px 6px' }}
-                            value={quantityReceived}
-                            onChange={(e) => updateCartField(key, 'quantityReceived', e.target.value)}
-                            placeholder="Qty"
-                            title="Quantity received"
-                          />
-                        </div>
-                        <div>
-                          <div style={{ fontSize: 10, color: '#94A3B8', fontWeight: 600, marginBottom: 2 }}>Cost Price</div>
-                          <input
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            style={{ ...fieldInput(), width: 65, padding: '5px 6px' }}
-                            value={unitCost}
-                            onChange={(e) => updateCartField(key, 'unitCost', e.target.value)}
-                            placeholder="Cost"
-                            title={`Unit cost (${baseCurrency?.code || 'USD'})`}
-                          />
-                        </div>
-                        <div>
-                          <div style={{ fontSize: 10, color: '#94A3B8', fontWeight: 600, marginBottom: 2 }}>Selling Price</div>
-                          <input
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            style={{ ...fieldInput(), width: 65, padding: '5px 6px' }}
-                            value={sellingPrice}
-                            onChange={(e) => updateCartField(key, 'sellingPrice', e.target.value)}
-                            placeholder="Sell"
-                            title={`Selling price (${baseCurrency?.code || 'USD'})`}
-                          />
-                        </div>
-                      </div>
-                      <div style={{ fontSize: 11, color: '#16A34A', marginTop: 4, fontWeight: 600 }}>
-                        New stock: {currentStock} + {Number(quantityReceived) || 0} = {newStockFor(item)}
-                      </div>
+                        <span style={{ fontSize: 12, fontWeight: 700 }}>{formatMoney((Number(quantityReceived) || 0) * (Number(unitCost) || 0), baseCurrency)}</span>
+                      </button>
+                      <button onClick={() => removeFromCart(key)} aria-label={`Remove ${itemName(item)}`} style={{ border: 'none', background: 'none', cursor: 'pointer' }}><Trash2 size={13} color="#EF4444" /></button>
                     </div>
                   );
                 })}
