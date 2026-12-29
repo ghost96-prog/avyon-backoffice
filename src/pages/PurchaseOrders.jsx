@@ -35,6 +35,7 @@ import { formatMoney } from '../utils/exportUtils';
 import ConfirmDialog from '../components/community/ConfirmDialog';
 import { SupplierModal } from './Suppliers';
 import '../styles/ReportsShared.css';
+import LineItemModal from '../components/common/LineItemModal';
 
 function fieldInput(props) {
   return { width: '100%', padding: '10px 12px', borderRadius: 8, border: '1px solid #E2E8F0', fontSize: 14, boxSizing: 'border-box', ...props };
@@ -405,6 +406,8 @@ export default function PurchaseOrders() {
   const [supplierId, setSupplierId] = useState('');
   const [notes, setNotes] = useState('');
   const [cart, setCart] = useState({});
+  const [editor, setEditor] = useState(null); // { key, line, isEditing }
+  const searchRef = useRef(null);
   const [supplierModalOpen, setSupplierModalOpen] = useState(false);
   const [newSupplierDraft, setNewSupplierDraft] = useState({ name: '', email: '', phone: '', address: '', notes: '' });
   const [savingSupplier, setSavingSupplier] = useState(false);
@@ -451,16 +454,30 @@ export default function PurchaseOrders() {
     setView('create');
   };
 
-  const addProductToCart = (product) => {
-    setCart((prev) => ({
-      ...prev,
-      [product.productId]: {
+  const openProduct = (product) => {
+    const existing = cart[product.productId];
+    setEditor({
+      key: product.productId,
+      isEditing: !!existing,
+      line: existing || {
         key: product.productId, productId: product.productId, sku: product.sku,
         productName: product.name, unit: product.unit || 'each',
         quantityOrdered: 1, unitCost: Number(product.costPrice || 0).toFixed(2),
         isNewProduct: false,
       },
-    }));
+    });
+  };
+
+  const closeEditor = () => {
+    setEditor(null);
+    // back to search, ready for the next product
+    setTimeout(() => searchRef.current?.select(), 0);
+  };
+
+  const saveEditor = (values) => {
+    const { key, line } = editor;
+    setCart((prev) => ({ ...prev, [key]: { ...line, quantityOrdered: Number(values.quantityOrdered), unitCost: values.unitCost || '0' } }));
+    closeEditor();
   };
 
   const openNewItemModal = useCallback(async () => {
@@ -518,7 +535,6 @@ export default function PurchaseOrders() {
     setSkuCheck({ sku: '', checking: false, exists: false });
   };
 
-  const updateCartField = (key, field, value) => setCart((prev) => ({ ...prev, [key]: { ...prev[key], [field]: value } }));
   const removeFromCart = (key) => setCart((prev) => { const n = { ...prev }; delete n[key]; return n; });
 
   // ✅ FIX: Save supplier to business-level endpoint (no branchId)
@@ -712,7 +728,7 @@ export default function PurchaseOrders() {
               <div style={{ display: 'flex', alignItems: 'center', marginBottom: 12, gap: 10 }}>
                 <div style={{ position: 'relative', flex: 1 }}>
                   <Search size={16} style={{ position: 'absolute', left: 12, top: 12, color: '#94A3B8' }} />
-                  <input style={fieldInput({ paddingLeft: 36 })} placeholder="Search products to add…" value={productSearch} onChange={(e) => setProductSearch(e.target.value)} />
+                  <input ref={searchRef} style={fieldInput({ paddingLeft: 36 })} placeholder="Search products to add…" value={productSearch} onChange={(e) => setProductSearch(e.target.value)} />
                 </div>
                 <button onClick={openNewItemModal} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '10px 14px', borderRadius: 8, border: '1px solid #E2E8F0', background: '#fff', fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' }}>
                   <Plus size={14} /> Item Not In Catalog
@@ -728,7 +744,7 @@ export default function PurchaseOrders() {
                 onScroll={handleProductListScroll}
               >
                 {renderedProducts.map((p) => (
-                  <div key={p.productId} onClick={() => addProductToCart(p)} style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 12px', borderBottom: '1px solid #F8FAFC', cursor: 'pointer' }}>
+                  <div key={p.productId} onClick={() => openProduct(p)} style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 12px', borderBottom: '1px solid #F8FAFC', cursor: 'pointer' }}>
                     <div>
                       <div style={{ fontWeight: 600, fontSize: 14 }}>{p.name}</div>
                       <div style={{ fontSize: 12, color: '#94A3B8' }}>{p.sku} · Stock: {getCurrentStock(p)}</div>
@@ -757,26 +773,15 @@ export default function PurchaseOrders() {
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxHeight: 400, overflowY: 'auto' }}>
                 {cartItems.map((it) => (
-                  <div key={it.key} style={{ border: '1px solid #F1F5F9', borderRadius: 8, padding: 10 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                      <div>
-                        <div style={{ fontWeight: 600, fontSize: 13 }}>{it.productName}{it.isNewProduct && <span style={{ color: '#D97706', fontSize: 11, marginLeft: 6 }}>(new)</span>}</div>
-                        <div style={{ fontSize: 11, color: '#94A3B8', marginTop: 2 }}>
-                          {it.isNewProduct ? 'Not in catalog yet' : `Current stock: ${productStockById[it.productId] ?? 0}`}
-                        </div>
-                      </div>
-                      <button onClick={() => removeFromCart(it.key)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#94A3B8' }}><Trash2 size={14} /></button>
-                    </div>
-                    <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                      <div style={{ flex: 1 }}>
-                        <div style={{ fontSize: 11, color: '#94A3B8' }}>Qty</div>
-                        <input type="number" min="1" style={fieldInput({ padding: '6px 8px' })} value={it.quantityOrdered} onChange={(e) => updateCartField(it.key, 'quantityOrdered', e.target.value)} />
-                      </div>
-                      <div style={{ flex: 1 }}>
-                        <div style={{ fontSize: 11, color: '#94A3B8' }}>Unit Cost</div>
-                        <input type="number" min="0" step="0.01" style={fieldInput({ padding: '6px 8px' })} value={it.unitCost} onChange={(e) => updateCartField(it.key, 'unitCost', e.target.value)} />
-                      </div>
-                    </div>
+                  <div key={it.key} style={{ display: 'flex', alignItems: 'center', gap: 6, borderBottom: '1px solid #F1F5F9' }}>
+                    <button type="button" onClick={() => setEditor({ key: it.key, line: it, isEditing: true })} title="Edit item" style={{ flex: 1, display: 'flex', justifyContent: 'space-between', gap: 10, padding: '9px 0', border: 'none', background: 'none', textAlign: 'left', cursor: 'pointer', color: '#0F172A' }}>
+                      <span>
+                        <span style={{ display: 'block', fontSize: 13, fontWeight: 600 }}>{it.productName}{it.isNewProduct && <span style={{ color: '#D97706', fontSize: 11, marginLeft: 6 }}>(new)</span>}</span>
+                        <span style={{ fontSize: 11, color: '#64748B' }}>{it.quantityOrdered} × {formatMoney(it.unitCost)}</span>
+                      </span>
+                      <span style={{ fontSize: 12, fontWeight: 700 }}>{formatMoney((Number(it.quantityOrdered) || 0) * (Number(it.unitCost) || 0))}</span>
+                    </button>
+                    <button type="button" onClick={() => removeFromCart(it.key)} aria-label="Remove item" style={{ border: 'none', background: 'none', cursor: 'pointer' }}><Trash2 size={13} color="#EF4444" /></button>
                   </div>
                 ))}
               </div>
@@ -797,6 +802,25 @@ export default function PurchaseOrders() {
           <SupplierModal draft={newSupplierDraft} setDraft={setNewSupplierDraft} saving={savingSupplier} onCancel={() => setSupplierModalOpen(false)} onSave={saveSupplierInline} isEditing={false} />
         )}
 
+        {editor && (
+          <LineItemModal
+          key={editor.key}
+          isEditing={editor.isEditing}
+          onSave={saveEditor}
+          onRemove={() => { removeFromCart(editor.key); closeEditor(); }}
+          onClose={closeEditor}
+          name={editor.line.productName}
+          sku={editor.line.sku}
+          fields={[
+            { key: 'quantityOrdered', label: 'Quantity to order', value: editor.line.quantityOrdered },
+            { key: 'unitCost', label: `Unit cost (${baseCurrency?.symbol || '$'})`, value: editor.line.unitCost },
+          ]}
+          summary={(v) => [
+            ['Current stock', editor.line.isNewProduct ? 'Not in catalog yet' : productStockById[editor.line.productId] ?? 0],
+            ['Line total', formatMoney((Number(v.quantityOrdered) || 0) * (Number(v.unitCost) || 0))],
+          ]}
+          />
+        )}
         {newItemModalOpen && (
           <NewItemModal
             draft={newItemDraft}

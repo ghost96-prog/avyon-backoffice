@@ -38,6 +38,7 @@ import { useSelectedBranch } from '../hooks/useSelectedBranch';
 import { formatMoney } from '../utils/exportUtils';
 import ConfirmDialog from '../components/community/ConfirmDialog';
 import '../styles/ReportsShared.css';
+import LineItemModal from '../components/common/LineItemModal';
 
 function fieldInput(props) {
   return { width: '100%', padding: '10px 12px', borderRadius: 8, border: '1px solid #E2E8F0', fontSize: 14, boxSizing: 'border-box', ...props };
@@ -799,6 +800,8 @@ export default function Quotations() {
   const [editingQuotationId, setEditingQuotationId] = useState(null);
   const [customerId, setCustomerId] = useState('');
   const [cart, setCart] = useState({});
+  const [editor, setEditor] = useState(null); // { key, line, isEditing }
+  const searchRef = useRef(null);
   const [customerModalOpen, setCustomerModalOpen] = useState(false);
   const [newCustomerDraft, setNewCustomerDraft] = useState(emptyCustomerDraft);
   const [savingCustomer, setSavingCustomer] = useState(false);
@@ -924,16 +927,30 @@ export default function Quotations() {
     setView('create');
   };
 
-  const addProductToCart = (product) => {
-    setCart((prev) => ({
-      ...prev,
-      [product.productId]: {
+  const openProduct = (product) => {
+    const existing = cart[product.productId];
+    setEditor({
+      key: product.productId,
+      isEditing: !!existing,
+      line: existing || {
         key: product.productId, productId: product.productId, sku: product.sku,
         productName: product.name, unit: product.unit || 'each',
         quantity: 1, unitPrice: Number(product.sellingPrice ?? product.price ?? 0).toFixed(2),
         discountPercent: 0, isCustom: false,
       },
-    }));
+    });
+  };
+
+  const closeEditor = () => {
+    setEditor(null);
+    // back to search, ready for the next product
+    setTimeout(() => searchRef.current?.select(), 0);
+  };
+
+  const saveEditor = (values) => {
+    const { key, line } = editor;
+    setCart((prev) => ({ ...prev, [key]: { ...line, quantity: Number(values.quantity), unitPrice: values.unitPrice || '0', discountPercent: Number(values.discountPercent) || 0 } }));
+    closeEditor();
   };
 
   const addCustomItemToCart = () => {
@@ -971,7 +988,6 @@ export default function Quotations() {
     setSkuCheck({ sku: '', checking: false, exists: false });
   };
 
-  const updateCartField = (key, field, value) => setCart((prev) => ({ ...prev, [key]: { ...prev[key], [field]: value } }));
   const removeFromCart = (key) => setCart((prev) => { const n = { ...prev }; delete n[key]; return n; });
 
   const saveCustomerInline = async () => {
@@ -1329,7 +1345,7 @@ export default function Quotations() {
               <div style={{ display: 'flex', alignItems: 'center', marginBottom: 12, gap: 10 }}>
                 <div style={{ position: 'relative', flex: 1 }}>
                   <Search size={16} style={{ position: 'absolute', left: 12, top: 12, color: '#94A3B8' }} />
-                  <input style={fieldInput({ paddingLeft: 36 })} placeholder="Search products to add…" value={productSearch} onChange={(e) => setProductSearch(e.target.value)} />
+                  <input ref={searchRef} style={fieldInput({ paddingLeft: 36 })} placeholder="Search products to add…" value={productSearch} onChange={(e) => setProductSearch(e.target.value)} />
                 </div>
                 <button onClick={openCustomItemModal} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '10px 14px', borderRadius: 8, border: '1px solid #0891B2', background: '#fff', color: '#0891B2', fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' }}>
                   <Sparkles size={14} /> New Item Not In Catalog
@@ -1342,7 +1358,7 @@ export default function Quotations() {
               )}
               <div style={{ maxHeight: 300, overflowY: 'auto', border: '1px solid #F1F5F9', borderRadius: 8 }} onScroll={handleProductListScroll}>
                 {renderedProducts.map((p) => (
-                  <div key={p.productId} onClick={() => addProductToCart(p)} style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 12px', borderBottom: '1px solid #F8FAFC', cursor: 'pointer' }}>
+                  <div key={p.productId} onClick={() => openProduct(p)} style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 12px', borderBottom: '1px solid #F8FAFC', cursor: 'pointer' }}>
                     <div>
                       <div style={{ fontWeight: 600, fontSize: 14 }}>{p.name}</div>
                       <div style={{ fontSize: 12, color: '#94A3B8' }}>{p.sku} · Stock: {getCurrentStock(p)} · {formatMoney(p.sellingPrice ?? p.price ?? 0, baseCurrency)}</div>
@@ -1371,27 +1387,15 @@ export default function Quotations() {
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxHeight: 340, overflowY: 'auto' }}>
                 {cartItems.map((it) => (
-                  <div key={it.key} style={{ border: '1px solid #F1F5F9', borderRadius: 8, padding: 10 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                      <div>
-                        <div style={{ fontWeight: 600, fontSize: 13 }}>{it.productName}{it.isCustom && <span style={{ color: '#D97706', fontSize: 11, marginLeft: 6 }}>(custom)</span>}</div>
-                      </div>
-                      <button onClick={() => removeFromCart(it.key)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#94A3B8' }}><Trash2 size={14} /></button>
-                    </div>
-                    <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                      <div style={{ flex: 1 }}>
-                        <div style={{ fontSize: 11, color: '#94A3B8' }}>Qty</div>
-                        <input type="number" min="1" style={fieldInput({ padding: '6px 8px' })} value={it.quantity} onChange={(e) => updateCartField(it.key, 'quantity', e.target.value)} />
-                      </div>
-                      <div style={{ flex: 1 }}>
-                        <div style={{ fontSize: 11, color: '#94A3B8' }}>Unit Price</div>
-                        <input type="number" min="0" step="0.01" style={fieldInput({ padding: '6px 8px' })} value={it.unitPrice} onChange={(e) => updateCartField(it.key, 'unitPrice', e.target.value)} />
-                      </div>
-                      <div style={{ flex: 1 }}>
-                        <div style={{ fontSize: 11, color: '#94A3B8' }}>Disc. %</div>
-                        <input type="number" min="0" max="100" style={fieldInput({ padding: '6px 8px' })} value={it.discountPercent} onChange={(e) => updateCartField(it.key, 'discountPercent', e.target.value)} />
-                      </div>
-                    </div>
+                  <div key={it.key} style={{ display: 'flex', alignItems: 'center', gap: 6, borderBottom: '1px solid #F1F5F9' }}>
+                    <button type="button" onClick={() => setEditor({ key: it.key, line: it, isEditing: true })} title="Edit item" style={{ flex: 1, display: 'flex', justifyContent: 'space-between', gap: 10, padding: '9px 0', border: 'none', background: 'none', textAlign: 'left', cursor: 'pointer', color: '#0F172A' }}>
+                      <span>
+                        <span style={{ display: 'block', fontSize: 13, fontWeight: 600 }}>{it.productName}{it.isCustom && <span style={{ color: '#D97706', fontSize: 11, marginLeft: 6 }}>(custom)</span>}</span>
+                        <span style={{ fontSize: 11, color: '#64748B' }}>{it.quantity} × {formatMoney(it.unitPrice, baseCurrency)}{Number(it.discountPercent) > 0 && ` · ${it.discountPercent}% off`}</span>
+                      </span>
+                      <span style={{ fontSize: 12, fontWeight: 700 }}>{formatMoney((Number(it.quantity) || 0) * (Number(it.unitPrice) || 0) * (1 - (Number(it.discountPercent) || 0) / 100), baseCurrency)}</span>
+                    </button>
+                    <button type="button" onClick={() => removeFromCart(it.key)} aria-label="Remove item" style={{ border: 'none', background: 'none', cursor: 'pointer' }}><Trash2 size={13} color="#EF4444" /></button>
                   </div>
                 ))}
               </div>
@@ -1413,6 +1417,25 @@ export default function Quotations() {
 
         {customerModalOpen && (
           <CustomerModal draft={newCustomerDraft} setDraft={setNewCustomerDraft} saving={savingCustomer} onCancel={() => setCustomerModalOpen(false)} onSave={saveCustomerInline} />
+        )}
+        {editor && (
+          <LineItemModal
+          key={editor.key}
+          isEditing={editor.isEditing}
+          onSave={saveEditor}
+          onRemove={() => { removeFromCart(editor.key); closeEditor(); }}
+          onClose={closeEditor}
+          name={editor.line.productName}
+          sku={editor.line.sku}
+          fields={[
+            { key: 'quantity', label: 'Quantity', value: editor.line.quantity },
+            { key: 'unitPrice', label: `Unit price (${currencySymbol})`, value: editor.line.unitPrice },
+            { key: 'discountPercent', label: 'Discount %', value: editor.line.discountPercent, max: 100 },
+          ]}
+          summary={(v) => [
+            ['Line total', formatMoney((Number(v.quantity) || 0) * (Number(v.unitPrice) || 0) * (1 - (Number(v.discountPercent) || 0) / 100), baseCurrency)],
+          ]}
+          />
         )}
         {customItemModalOpen && (
           <CustomItemModal

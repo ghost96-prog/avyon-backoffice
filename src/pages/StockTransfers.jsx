@@ -1,5 +1,5 @@
 // src/pages/StockTransfers.jsx
-import React, { useState, useCallback, useEffect, useMemo } from 'react';
+import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Store, Plus, X, ArrowLeftRight, Package, Trash2, Check, XCircle, Ban,
@@ -14,6 +14,7 @@ import '../styles/ReportsShared.css';
 import { useModuleGate } from '../hooks/useModuleGate';
 import ModuleSubscriptionModal from '../components/common/ModuleSubscriptionModal';
 import { getModuleInfo } from '../utils/moduleCatalog';
+import LineItemModal from '../components/common/LineItemModal';
 
 const STATUS_CONFIG = {
   in_transit: { label: 'In Transit', bg: '#FEF3C7', color: '#0891B2' },
@@ -629,6 +630,8 @@ export default function StockTransfers() {
   const [createCategoryFilter, setCreateCategoryFilter] = useState('All');
   const [createSearch, setCreateSearch] = useState('');
   const [cart, setCart] = useState({});
+  const [editor, setEditor] = useState(null); // { key, line, isEditing }
+  const searchRef = useRef(null);
   const [creating, setCreating] = useState(false);
   // ✅ NEW — drives the InlineLoadProgress bar while the source-store
   // product picker (create flow, step 2) loads.
@@ -1228,17 +1231,25 @@ export default function StockTransfers() {
     `${fromBranchId}|${createCategoryFilter}|${createSearch}|${createProducts.length}`
   );
 
-  const toggleCart = (product) => {
-    if (!cart[product.productId] && (product.currentStock ?? 0) <= 0) {
+  const openProduct = (product) => {
+    const existing = cart[product.productId];
+    if (!existing && (product.currentStock ?? 0) <= 0) {
       showToast(`Cannot add ${product.name} - no stock available`, 'error');
       return;
     }
-    setCart((prev) => {
-      const next = { ...prev };
-      if (next[product.productId]) delete next[product.productId];
-      else next[product.productId] = { product, quantity: 1 };
-      return next;
-    });
+    setEditor({ key: product.productId, isEditing: !!existing, line: existing || { product, quantity: 1 } });
+  };
+
+  const closeEditor = () => {
+    setEditor(null);
+    // back to search, ready for the next product
+    setTimeout(() => searchRef.current?.select(), 0);
+  };
+
+  const saveEditor = (values) => {
+    const { key, line } = editor;
+    setCart((prev) => ({ ...prev, [key]: { ...line, quantity: Number(values.quantity) } }));
+    closeEditor();
   };
 
   const selectAllFiltered = () => {
@@ -1255,22 +1266,6 @@ export default function StockTransfers() {
 
   const deselectAll = () => {
     setCart({});
-  };
-
-  const updateCartQty = (productId, qty) => {
-    const product = cart[productId]?.product;
-    if (qty === '' || qty === 0) {
-      setCart((prev) => ({ ...prev, [productId]: { ...prev[productId], quantity: 0 } }));
-      return;
-    }
-    const numQty = Number(qty);
-    if (isNaN(numQty) || numQty < 0) return;
-    if (product && numQty > (product.currentStock ?? 0)) {
-      showToast(`Only ${product.currentStock ?? 0} of ${product.name} available`, 'error');
-      setCart((prev) => ({ ...prev, [productId]: { ...prev[productId], quantity: product.currentStock ?? 0 } }));
-      return;
-    }
-    setCart((prev) => ({ ...prev, [productId]: { ...prev[productId], quantity: numQty } }));
   };
 
   const removeFromCart = (productId) => {
@@ -1509,7 +1504,7 @@ export default function StockTransfers() {
             <div style={{ display: 'flex', gap: 10, marginBottom: 14, flexWrap: 'wrap', alignItems: 'center' }}>
               <div className="reports-search" style={{ flex: 1, minWidth: '150px' }}>
                 <Search size={14} />
-                <input placeholder="Search products or SKU" value={createSearch} onChange={(e) => setCreateSearch(e.target.value)} />
+                <input ref={searchRef} placeholder="Search products or SKU" value={createSearch} onChange={(e) => setCreateSearch(e.target.value)} />
               </div>
               <select style={{ ...fieldInput(), width: 160 }} value={createCategoryFilter} onChange={(e) => setCreateCategoryFilter(e.target.value)}>
                 <option value="All">All Categories</option>
@@ -1561,7 +1556,7 @@ export default function StockTransfers() {
                     const hasStock = (p.currentStock ?? 0) > 0;
                     const stock = p.currentStock ?? 0;
                     return (
-                      <tr key={p.productId} onClick={() => hasStock && toggleCart(p)} style={{ 
+                      <tr key={p.productId} onClick={() => hasStock && openProduct(p)} style={{ 
                         cursor: hasStock ? 'pointer' : 'not-allowed', 
                         background: inCart ? '#EFF6FF' : 'transparent', 
                         borderBottom: '1px solid #F1F5F9',
@@ -1621,60 +1616,18 @@ export default function StockTransfers() {
             {cartItems.length === 0 ? (
               <div style={{ fontSize: 12, color: '#94A3B8', padding: '20px 0', textAlign: 'center' }}>No items selected yet</div>
             ) : (
-              cartItems.map(({ product, quantity }) => {
-                const stock = product.currentStock ?? 0;
-                const exceedsStock = quantity > stock;
-                return (
-                  <div key={product.productId} style={{ padding: '8px 0', borderBottom: '1px solid #F8FAFC' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span style={{ flex: 1, fontSize: 12 }}>
-                        {product.name}
-                        {exceedsStock && (
-                          <span style={{ marginLeft: 6, fontSize: 10, color: '#EF4444', fontWeight: 700 }}>
-                            ⚠️ Exceeds stock ({stock})
-                          </span>
-                        )}
+              cartItems.map(({ product, quantity }) => (
+                  <div key={product.productId} style={{ display: 'flex', alignItems: 'center', gap: 6, borderBottom: '1px solid #F1F5F9' }}>
+                    <button type="button" onClick={() => setEditor({ key: product.productId, line: { product, quantity }, isEditing: true })} title="Edit item" style={{ flex: 1, display: 'flex', justifyContent: 'space-between', gap: 10, padding: '9px 0', border: 'none', background: 'none', textAlign: 'left', cursor: 'pointer', color: '#0F172A' }}>
+                      <span>
+                        <span style={{ display: 'block', fontSize: 13, fontWeight: 600 }}>{product.name}</span>
+                        <span style={{ fontSize: 11, color: '#64748B' }}>Quantity to transfer: {quantity}{quantity > (product.currentStock ?? 0) && <span style={{ marginLeft: 6, color: '#EF4444', fontWeight: 700 }}>⚠️ Exceeds stock ({product.currentStock ?? 0})</span>}</span>
                       </span>
-                      <button onClick={() => removeFromCart(product.productId)} style={{ border: 'none', background: 'none', cursor: 'pointer' }}><Trash2 size={13} color="#EF4444" /></button>
-                    </div>
-                    <div style={{ marginTop: 6 }}>
-                      <div style={{ fontSize: 10, color: '#94A3B8', fontWeight: 600, marginBottom: 2 }}>Quantity to transfer</div>
-                      <input 
-                        type="number" 
-                        style={{ 
-                          ...fieldInput(), 
-                          width: 80, 
-                          padding: '5px 6px',
-                          borderColor: exceedsStock ? '#EF4444' : '#E2E8F0',
-                        }}
-                        value={quantity === 0 ? '' : quantity}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          if (val === '') {
-                            updateCartQty(product.productId, 0);
-                          } else {
-                            const num = Number(val);
-                            if (!isNaN(num) && num >= 0) {
-                              updateCartQty(product.productId, num);
-                            }
-                          }
-                        }}
-                        onBlur={(e) => {
-                          const val = Number(e.target.value);
-                          if (!val || val <= 0) {
-                            removeFromCart(product.productId);
-                          } else if (val > (product.currentStock ?? 0)) {
-                            showToast(`Only ${product.currentStock ?? 0} of ${product.name} available`, 'error');
-                            updateCartQty(product.productId, product.currentStock ?? 0);
-                          }
-                        }}
-                        placeholder="Qty"
-                        title={`Quantity to transfer (${stock} in stock)`}
-                      />
-                    </div>
+                      
+                    </button>
+                    <button type="button" onClick={() => removeFromCart(product.productId)} aria-label="Remove item" style={{ border: 'none', background: 'none', cursor: 'pointer' }}><Trash2 size={13} color="#EF4444" /></button>
                   </div>
-                );
-              })
+              ))
             )}
             <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
               <button onClick={() => setCreateStep(1)} style={{ flex: 1, padding: 10, borderRadius: 8, border: '1px solid #E2E8F0', background: '#fff', color: '#64748B', fontWeight: 600, cursor: 'pointer' }}>Back</button>
@@ -1682,6 +1635,23 @@ export default function StockTransfers() {
             </div>
           </div>
         </div>
+      )}
+
+      {editor && (
+        <LineItemModal
+          key={editor.key}
+          isEditing={editor.isEditing}
+          onSave={saveEditor}
+          onRemove={() => { removeFromCart(editor.key); closeEditor(); }}
+          onClose={closeEditor}
+          name={editor.line.product.name}
+          sku={editor.line.product.sku}
+          fields={[{ key: 'quantity', label: 'Quantity to transfer', value: editor.line.quantity, max: editor.line.product.currentStock ?? 0 }]}
+          summary={(v) => [
+            ['In stock at source', editor.line.product.currentStock ?? 0],
+            ['Left after transfer', (editor.line.product.currentStock ?? 0) - (Number(v.quantity) || 0)],
+          ]}
+        />
       )}
 
       {createStep === 3 && (
